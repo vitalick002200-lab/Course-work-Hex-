@@ -36,7 +36,6 @@ Course-work-Hex
 =pyproject.toml            // залежності та налаштування Python-пакета
 
 =cpp/
-
 ==include/hex/          // заголовкові файли ядра
 ==src/                  // реалізація ядра
 ==bindings/             // pybind11 обгортка
