@@ -55,7 +55,7 @@ std::vector<Position> BfsDetector::winningPath(const Board& board, Player player
 
         std::vector<Position> around = board.neighbors(pos);
         for (int i = 0; i < (int)around.size(); i++) {
-            int number = around[i].row * size + around[i].col();
+            int number = around[i].row() * size + around[i].col();
             if (board.at(around[i]) == mine && parent[number] == -2) {
                 parent[number] = current;
                 queue.push_back(number);

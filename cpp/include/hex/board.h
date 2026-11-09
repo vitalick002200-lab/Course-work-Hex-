@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include "hex/types.h"
+#include "C:\Course-work-Hex-\Course-work-Hex-\cpp\include\hex\types.h"
 
 class Board {
 private:

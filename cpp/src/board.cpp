@@ -59,7 +59,7 @@ std::vector<Position> Board::neighbors(const Position& pos) const {
 
     std::vector<Position> result;
     for (int i = 0; i < 6; ++i) {
-        Position neighbor(pos.row() + dRow[i], pos.col() + dCol[i]);
+        Position next(pos.row() + dRow[i], pos.col() + dCol[i]);
         if (inBounds(next)) {
             result.push_back(next);
         }
@@ -86,4 +86,4 @@ int Board::emptyCount() const {
 
 bool Board::operator==(const Board& other) const {
     return size_ == other.size_ && cells_ == other.cells_;
-)
+}
