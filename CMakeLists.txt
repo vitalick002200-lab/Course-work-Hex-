@@ -21,10 +21,14 @@ execute_process(
 )
 find_package(pybind11 CONFIG REQUIRED)
  
+
 add_library(hexcore_lib STATIC
     cpp/src/board.cpp
     cpp/src/bfs_detector.cpp
+    cpp/src/game.cpp
+    cpp/src/game_state.cpp
 )
+
 target_include_directories(hexcore_lib PUBLIC cpp/include)
 set_target_properties(hexcore_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
  
@@ -46,4 +50,8 @@ add_test(NAME board_tests COMMAND board_tests)
  
 add_executable(bfs_tests cpp/tests/bfs_tests.cpp)
 target_link_libraries(bfs_tests PRIVATE hexcore_lib)
-add_test(NAME bfs_tests COMMAND bfs_tests)
+add_test(NAME bfs_tests COMMAND bfs_tests) 
+
+add_executable(game_tests cpp/tests/game_tests.cpp)
+target_link_libraries(game_tests PRIVATE hexcore_lib)
+add_test(NAME game_tests COMMAND game_tests)

@@ -58,7 +58,6 @@ def test_neighbors_count():
 
 
 def coords(positions):
-    # Перетворює список Position на відсортований список пар (ряд, стовпець)
     result = []
     for pos in positions:
         result.append((pos.row, pos.col))

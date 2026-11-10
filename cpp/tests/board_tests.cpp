@@ -2,7 +2,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "C:\Course-work-Hex-\Course-work-Hex-\cpp\include\hex\board.h"
+#include "hex\board.h"
 
 int failures = 0;
 
