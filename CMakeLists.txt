@@ -27,6 +27,7 @@ add_library(hexcore_lib STATIC
     cpp/src/bfs_detector.cpp
     cpp/src/game.cpp
     cpp/src/game_state.cpp
+    cpp/src/shortest_path_strategy.cpp
 )
 
 target_include_directories(hexcore_lib PUBLIC cpp/include)
@@ -55,3 +56,7 @@ add_test(NAME bfs_tests COMMAND bfs_tests)
 add_executable(game_tests cpp/tests/game_tests.cpp)
 target_link_libraries(game_tests PRIVATE hexcore_lib)
 add_test(NAME game_tests COMMAND game_tests)
+
+add_executable(strategy_tests cpp/tests/strategy_tests.cpp)
+target_link_libraries(strategy_tests PRIVATE hexcore_lib)
+add_test(NAME strategy_tests COMMAND strategy_tests)

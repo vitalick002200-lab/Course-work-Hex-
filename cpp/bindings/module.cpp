@@ -5,6 +5,14 @@
 #include "hex/bfs_detector.h"
 #include "hex/board.h"
 #include "hex/types.h"
+#include "hex/game.h"
+#include "hex/game_memento.h"
+#include "hex/game_state.h"
+#include "hex/i_path_finder.h"
+#include "hex/i_winner_detector.h"
+#include "hex/i_move_strategy.h"
+#include "hex/shortest_path_strategy.h"
+#include "hex/time_budget.h"
 
 namespace py = pybind11;
 
@@ -39,8 +47,45 @@ PYBIND11_MODULE(hexcore, m) {
         .def("empty_count", &Board::emptyCount)
         .def(py::self == py::self);
 
-    py::class_<BfsDetector>(m, "BfsDetector")
+    py::class_<IWinnerDetector>(m, "IWinnerDetector");
+    py::class_<IPathFinder>(m, "IPathFinder");
+
+    py::class_<BfsDetector, IWinnerDetector, IPathFinder>(m, "BfsDetector")
         .def(py::init<>())
         .def("has_won", &BfsDetector::hasWon)
         .def("winning_path", &BfsDetector::winningPath);
+
+    m.attr("STATE_OPENING") = static_cast<int>(STATE_OPENING);
+    m.attr("STATE_SWAP_CHOICE") = static_cast<int>(STATE_SWAP_CHOICE);
+    m.attr("STATE_PLAYING") = static_cast<int>(STATE_PLAYING);
+    m.attr("STATE_FINISHED") = static_cast<int>(STATE_FINISHED);
+ 
+    py::class_<GameMemento>(m, "GameMemento")
+        .def_property_readonly("board", &GameMemento::board)
+        .def_property_readonly("current", &GameMemento::current)
+        .def_property_readonly("state_id", &GameMemento::stateId);
+
+    py::class_<TimeBudget>(m, "TimeBudget")
+        .def(py::init<int>())
+        .def_property_readonly("milliseconds", &TimeBudget::milliseconds);
+
+    py::class_<IMoveStrategy>(m, "IMoveStrategy");
+
+    py::class_<ShortestPathStrategy, IMoveStrategy>(m, "ShortestPathStrategy")
+        .def(py::init<>())
+        .def("choose_move", &ShortestPathStrategy::chooseMove)
+        .def("decide_swap", &ShortestPathStrategy::decideSwap);
+ 
+    py::class_<Game>(m, "Game")
+        .def(py::init<int, const IWinnerDetector*>(), py::keep_alive<1, 3>())
+        .def("play", &Game::play)
+        .def("swap", &Game::swap)
+        .def("current_player", &Game::currentPlayer)
+        .def("winner", &Game::winner)
+        .def("legal_moves", &Game::legalMoves)
+        .def("can_swap", &Game::canSwap)
+        .def("board", &Game::board)
+        .def("state_id", &Game::stateId)
+        .def("create_memento", &Game::createMemento)
+        .def("restore", &Game::restore);
 }
