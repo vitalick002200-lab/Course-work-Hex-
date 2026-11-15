@@ -13,6 +13,7 @@
 #include "hex/i_move_strategy.h"
 #include "hex/shortest_path_strategy.h"
 #include "hex/time_budget.h"
+#include "hex/mcts_strategy.h"
 
 namespace py = pybind11;
 
@@ -75,6 +76,12 @@ PYBIND11_MODULE(hexcore, m) {
         .def(py::init<>())
         .def("choose_move", &ShortestPathStrategy::chooseMove)
         .def("decide_swap", &ShortestPathStrategy::decideSwap);
+    
+    py::class_<MctsStrategy, IMoveStrategy>(m, "MctsStrategy")
+        .def(py::init<const IWinnerDetector*>(), py::keep_alive<1, 2>())
+        .def(py::init<const IWinnerDetector*, unsigned int>(), py::keep_alive<1, 2>())
+        .def("choose_move", &MctsStrategy::chooseMove)
+        .def("decide_swap", &MctsStrategy::decideSwap);
  
     py::class_<Game>(m, "Game")
         .def(py::init<int, const IWinnerDetector*>(), py::keep_alive<1, 3>())
