@@ -1,4 +1,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "build" / "lib"))
+root = Path(__file__).parent.parent
+
+sys.path.insert(0, str(root / "build" / "lib")) # модуль "hexcore"
+sys.path.insert(0, str(root / "python")) # пакети py

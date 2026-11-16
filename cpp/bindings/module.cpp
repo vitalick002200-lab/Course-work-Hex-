@@ -74,13 +74,15 @@ PYBIND11_MODULE(hexcore, m) {
 
     py::class_<ShortestPathStrategy, IMoveStrategy>(m, "ShortestPathStrategy")
         .def(py::init<>())
-        .def("choose_move", &ShortestPathStrategy::chooseMove)
+        .def("choose_move", &ShortestPathStrategy::chooseMove,
+            py::call_guard<py::gil_scoped_release>())
         .def("decide_swap", &ShortestPathStrategy::decideSwap);
     
     py::class_<MctsStrategy, IMoveStrategy>(m, "MctsStrategy")
         .def(py::init<const IWinnerDetector*>(), py::keep_alive<1, 2>())
         .def(py::init<const IWinnerDetector*, unsigned int>(), py::keep_alive<1, 2>())
-        .def("choose_move", &MctsStrategy::chooseMove)
+        .def("choose_move", &MctsStrategy::chooseMove,
+            py::call_guard<py::gil_scoped_release>())
         .def("decide_swap", &MctsStrategy::decideSwap);
  
     py::class_<Game>(m, "Game")
