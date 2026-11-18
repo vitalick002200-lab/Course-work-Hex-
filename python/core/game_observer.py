@@ -1,4 +1,4 @@
-class GameObserver():
+class GameObserver:
     # паттер Observer (віджет інтерфейсу)
 
     def on_game_changed(self, event):
