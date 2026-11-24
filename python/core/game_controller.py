@@ -3,6 +3,7 @@ from commands.command_history import CommandHistory
 from commands.place_stone_command import PlaceStoneCommand
 from commands.swap_command import SwapCommand
 from core.game_event import GameEvent
+from persistence.saved_game import MoveRecord, SavedGame
 
 # режим гри, хто грає за кого
 MODES = {
@@ -53,6 +54,34 @@ class GameController:
         self._history.clear()
         self._started = True
 
+        self._notify(self._make_event("started"))
+        self._next_turn()
+
+    def export_game(self):
+        if not self._started:
+            raise RuntimeError("No game to save")
+        if self.is_thinking():
+            raise RuntimeError("AI is thinking")
+        moves = []
+        for command in self._history.commands():
+            kind, row, col = command.describe()
+            moves.append(MoveRecord(kind, row, col))
+        return SavedGame(self._engine.size(), self._mode, self._level, moves)
+
+    def load_game(self, saved_game):
+        if self.is_thinking():
+            raise RuntimeError("AI is thinking")
+        old_game = None
+        if self._started:
+            old_game = self.export_game()
+        try:
+            self._replay(saved_game)
+        except (ValueError, RuntimeError):
+            if old_game is not None:
+                self._replay(old_game)
+            else:
+                self._started = False
+            raise
         self._notify(self._make_event("started"))
         self._next_turn()
 
@@ -134,6 +163,35 @@ class GameController:
             return False
         self._worker.join()
         return self.poll()
+
+    def _begin(self, size, mode, level):
+        if mode not in MODES:
+            raise ValueError("Unknown mode: " + str(mode))
+        if self.is_thinking():
+            raise RuntimeError("AI is thinking")
+
+        red_kind, blue_kind = MODES[mode]
+        red = self._factory.create(red_kind, "red", level)
+        blue = self._factory.create(blue_kind, "blue", level)
+
+        self._engine.new_game(size)
+        self._players = {"red": red, "blue": blue}
+        self._history.clear()
+        self._started = True
+        self._mode = mode
+        self._level = level
+
+    def _replay(self, saved_game):
+        self._begin(saved_game.size, saved_game.mode, saved_game.level)
+        for record in saved_game.moves:
+            if record.kind == "place":
+                if record.row is None or record.col is None:
+                    raise ValueError("Move record without coordinates")
+                self._history.run(PlaceStoneCommand(self._engine, record.row, record.col))
+            elif record.kind == "swap":
+                self._history.run(SwapCommand(self._engine))
+            else:
+                raise ValueError("Unknown move kind: " + str(record.kind))
 
     def _can_act(self):
         if not self._started or self.is_thinking():

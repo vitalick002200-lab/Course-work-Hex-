@@ -1,6 +1,5 @@
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QWidget
-from PySide6.QtWidgets import QMessageBox, QPushButton, QVBoxLayout, QWidget, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from core.game_observer import GameObserver
 from ui.board_widget import BoardWidget
@@ -11,6 +10,7 @@ MODES = [("hvh", "Людина - людина"),
          ("chv", "Комп'ютер (червоний) - людина")]
 LEVELS = [("easy", "Легкий ШІ"), ("hard", "Сильний ШІ")]
 SIZES = [7, 8, 9, 10, 11]
+FILE_FILTER = "Партія Гекс (*.json)"
 
 class MainWindow(QMainWindow, GameObserver):
     def __init__(self, controller):
@@ -35,7 +35,11 @@ class MainWindow(QMainWindow, GameObserver):
         self._swap_button = QPushButton("Обмін")
         self._undo_button = QPushButton("Скасувати")
         self._redo_button = QPushButton("Повторити")
+        self._save_button = QPushButton("Зберегти")
+        self._load_button = QPushButton("Завантажити")
         self._set_buttons(False, False, False)
+        self._save_button.setEnabled(False)
+
 
         top = QHBoxLayout()
         top.addWidget(self._mode_box)
@@ -47,6 +51,10 @@ class MainWindow(QMainWindow, GameObserver):
         bottom.addWidget(self._swap_button)
         bottom.addWidget(self._undo_button)
         bottom.addWidget(self._redo_button)
+
+        files = QHBoxLayout()
+        files.addWidget(self._save_button)
+        files.addWidget(self._load_button)
 
         layout = QVBoxLayout()
         layout.addLayout(top)
@@ -66,6 +74,8 @@ class MainWindow(QMainWindow, GameObserver):
         self._swap_button.clicked.connect(controller.request_swap)
         self._undo_button.clicked.connect(controller.undo)
         self._redo_button.clicked.connect(controller.redo)
+        self._save_button.clicked.connect(self._on_save)
+        self._load_button.clicked.connect(self._on_load)
 
         self._timer = QTimer()
         self._timer.timeout.connect(controller.poll)
@@ -75,6 +85,8 @@ class MainWindow(QMainWindow, GameObserver):
         data = event.data()
         self._set_buttons(data["can_swap"], data["can_undo"], data["can_redo"])
         self._new_button.setEnabled(not data["thinking"])
+        self._save_button.setEnabled(not data["thinking"])
+        self._load_button.setEnabled(not data["thinking"])
 
     def _set_buttons(self, can_swap, can_undo, can_redo):
         self._swap_button.setEnabled(can_swap)
@@ -89,3 +101,42 @@ class MainWindow(QMainWindow, GameObserver):
             self._controller.start_game(size, mode, level)
         except (ValueError, RuntimeError) as error:
             QMessageBox.warning(self, "Помилка", str(error))
+
+    def _on_save(self):
+        path, chosen_filter = QFileDialog.getSaveFileName(self, "Зберегти партію", self._saves_dir, FILE_FILTER)
+        if path == "":
+            return
+        if not path.endswith(".json"):
+            path = path + ".json"
+        try:
+            saved_game = self._controller.export_game()
+            self._storage.save(path, saved_game)
+        except (ValueError, RuntimeError, OSError) as error:
+            QMessageBox.warning(self, "Не вдалося зберегти", str(error))
+            return
+        self.statusBar().showMessage("Партію збережено: " + path, 5000)
+
+    def _on_load(self):
+        path, chosen_filter = QFileDialog.getOpenFileName(
+            self, "Завантажити партію", self._saves_dir, FILE_FILTER)
+        if path == "":
+            return
+        try:
+            saved_game = self._storage.load(path)
+            self._controller.load_game(saved_game)
+        except (ValueError, RuntimeError, OSError) as error:
+            QMessageBox.warning(self, "Не вдалося завантажити", str(error))
+            return
+        self._show_loaded_settings(saved_game)
+        self.statusBar().showMessage("Партію завантажено: " + path, 5000)
+
+    def _show_loaded_settings(self, saved_game):
+        for i in range(len(MODES)):
+            if MODES[i][0] == saved_game.mode:
+                self._mode_box.setCurrentIndex(i)
+        for i in range(len(SIZES)):
+            if SIZES[i] == saved_game.size:
+                self._size_box.setCurrentIndex(i)
+        for i in range(len(LEVELS)):
+            if LEVELS[i][0] == saved_game.level:
+                self._level_box.setCurrentIndex(i)

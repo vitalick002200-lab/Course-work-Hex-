@@ -12,3 +12,8 @@ class Command(ABC):
     def undo(self):
         # повертає дію назад
         pass
+
+    @abstractmethod
+    def describe(self):
+        # опис дії для запису в файл
+        pass

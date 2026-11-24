@@ -11,6 +11,9 @@ class SwapCommand(Command):
         self._before = self._engine.snapshot()
         self._engine.swap()
 
+    def describe(self):
+        return ("swap", None, None)
+
     def undo(self):
         if self._before is None:
             raise RuntimeError("Command wasnt executed")

@@ -13,6 +13,9 @@ class PlaceStoneCommand(Command):
         self._before = self._engine.snapshot()
         self._engine.play(self._row, self._col)
 
+    def describe(self):
+        return ("place", self._row, self._col)
+
     def undo(self):
         if self._before is None:
             raise RuntimeError("Command wasnt executed")

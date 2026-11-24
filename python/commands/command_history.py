@@ -31,6 +31,9 @@ class CommandHistory:
     def can_redo(self):
         return len(self._redo_stack) > 0
 
+    def commands(self):
+        return list(self._undo_stack)
+
     def clear(self):
         self._undo_stack.clear()
         self._redo_stack.clear()
