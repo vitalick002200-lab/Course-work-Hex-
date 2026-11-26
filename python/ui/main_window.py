@@ -12,11 +12,14 @@ LEVELS = [("easy", "Легкий ШІ"), ("hard", "Сильний ШІ")]
 SIZES = [7, 8, 9, 10, 11]
 FILE_FILTER = "Партія Гекс (*.json)"
 
+
 class MainWindow(QMainWindow, GameObserver):
-    def __init__(self, controller):
+    def __init__(self, controller, storage, saves_dir):
         QMainWindow.__init__(self)
         self.setWindowTitle("Гекс")
         self._controller = controller
+        self._storage = storage
+        self._saves_dir = saves_dir
 
         self._board = BoardWidget()
         self._status = StatusPanel()
@@ -40,13 +43,12 @@ class MainWindow(QMainWindow, GameObserver):
         self._set_buttons(False, False, False)
         self._save_button.setEnabled(False)
 
-
         top = QHBoxLayout()
         top.addWidget(self._mode_box)
         top.addWidget(self._size_box)
         top.addWidget(self._level_box)
         top.addWidget(self._new_button)
-        
+
         bottom = QHBoxLayout()
         bottom.addWidget(self._swap_button)
         bottom.addWidget(self._undo_button)
@@ -61,6 +63,7 @@ class MainWindow(QMainWindow, GameObserver):
         layout.addWidget(self._board, 1)
         layout.addWidget(self._status)
         layout.addLayout(bottom)
+        layout.addLayout(files)
         central = QWidget()
         central.setLayout(layout)
         self.setCentralWidget(central)

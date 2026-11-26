@@ -5,16 +5,17 @@ from commands.swap_command import SwapCommand
 from core.game_event import GameEvent
 from persistence.saved_game import MoveRecord, SavedGame
 
-# режим гри, хто грає за кого
+# хто грає червоними (ходять першими) і хто синіми
 MODES = {
     "hvh": ("human", "human"),
     "hvc": ("human", "ai"),
     "chv": ("ai", "human"),
 }
 
+
 class GameController:
-    # керує партією беручи дії з інтерфейсу 
-    # виконує їх через історію команд
+    # Керує партією: приймає дії від інтерфейсу, виконує їх через історію команд,
+    # запускає ШІ і розсилає спостерігачам GameEvent.
     def __init__(self, engine, factory=None):
         self._engine = engine
         if factory is None:
@@ -25,6 +26,9 @@ class GameController:
         self._observers = []
         self._started = False
         self._worker = None
+        self._mode = "hvh"
+        self._level = "easy"
+
 
     def engine(self):
         return self._engine
@@ -33,6 +37,7 @@ class GameController:
         self._worker = worker
         self._notify(self._make_event("changed"))
 
+
     def is_thinking(self):
         return self._worker is not None
 
@@ -40,20 +45,7 @@ class GameController:
         self._observers.append(observer)
 
     def start_game(self, size, mode, level="easy"):
-        if mode not in MODES:
-            raise ValueError("Unknown mode: " + str(mode))
-        if self.is_thinking():
-            raise RuntimeError("AI is thinking")
-
-        red_kind, blue_kind = MODES[mode]
-        red = self._factory.create(red_kind, "red", level)
-        blue = self._factory.create(blue_kind, "blue", level)
-
-        self._engine.new_game(size)
-        self._players = {"red": red, "blue": blue}
-        self._history.clear()
-        self._started = True
-
+        self._begin(size, mode, level)
         self._notify(self._make_event("started"))
         self._next_turn()
 
@@ -163,6 +155,7 @@ class GameController:
             return False
         self._worker.join()
         return self.poll()
+
 
     def _begin(self, size, mode, level):
         if mode not in MODES:
