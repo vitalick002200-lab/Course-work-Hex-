@@ -1,7 +1,8 @@
 from abc import ABC, abstractmethod
 
+
 class Player(ABC):
-    # гравець, може бути як людина так і пк
+    # гравець є людина або компютер. Колір це "red" або "blue"
 
     def __init__(self, color):
         self._color = color
@@ -9,13 +10,13 @@ class Player(ABC):
     def color(self):
         return self._color
 
+    def is_remote(self):
+        return False
+
     @abstractmethod
     def accepts_ui_input(self):
-        # повертає істинну, якщо ходи йдуть з інтерфейсу
-        # тобто миші
         pass
 
     @abstractmethod
     def take_turn(self, controller):
-        # виконується, коли черга "гравця"
         pass

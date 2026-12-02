@@ -5,7 +5,7 @@ import random
 import sys
 import time
 
-import hexcore # type: ignore
+import hexcore
 
 QUICK = len(sys.argv) > 1 and sys.argv[1] == "quick"
 

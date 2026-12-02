@@ -5,6 +5,7 @@ from ai.ai_worker import AIWorker
 from ai.human_player import HumanPlayer
 from ai.player import Player
 from ai.player_factory import PlayerFactory
+from ai.remote_player import RemotePlayer
 from fake_engine import FakeGameEngine
 
 
@@ -126,3 +127,22 @@ def test_factory_bad_arguments():
         factory.create("human", "green", "easy")
     with pytest.raises(ValueError):
         factory.create("ai", "red", "medium")
+
+
+def test_remote_player():
+    player = RemotePlayer("blue")
+    assert player.color() == "blue"
+    assert player.accepts_ui_input() is False
+    assert player.is_remote() is True
+    player.take_turn(FakeController(started_engine()))
+
+
+def test_other_players_are_not_remote():
+    assert HumanPlayer("red").is_remote() is False
+    assert AIPlayer("red", "easy").is_remote() is False
+
+
+def test_factory_creates_remote_player():
+    player = PlayerFactory().create("remote", "red", "easy")
+    assert isinstance(player, RemotePlayer)
+    assert player.color() == "red"

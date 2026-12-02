@@ -3,10 +3,12 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from core.game_observer import GameObserver
 
 NAMES = {"red": "червоні", "blue": "сині"}
+YOU = {"red": "червоних", "blue": "синіх"}
+
 
 class StatusPanel(QWidget, GameObserver):
-    # показує: чий хід, перемогу, 
-    # роздуми комп'ютера і повідомлення про помилки.
+    # показує: чий хід перемогу роздуми комп'ютера і повідомлення про помилки
+
     def __init__(self):
         QWidget.__init__(self)
         self._turn_label = QLabel("Почніть нову гру")
@@ -28,8 +30,19 @@ class StatusPanel(QWidget, GameObserver):
             self._note_label.setText(data["message"])
         elif data["thinking"]:
             self._note_label.setText("Комп'ютер думає...")
+        elif data["waiting"]:
+            self._note_label.setText("Чекаємо відповіді суперника...")
         elif data["can_swap"]:
             self._note_label.setText("Можна зробити обмін (swap)")
+        elif data["you"] is not None:
+            self._note_label.setText(self._network_note(data))
         else:
             self._note_label.setText("")
 
+    def _network_note(self, data):
+        text = "Ви граєте за " + YOU[data["you"]] + "."
+        if not data["connected"]:
+            return text + " З'єднання втрачено."
+        if data["winner"] is None and data["current"] != data["you"]:
+            text = text + " Чекаємо хід суперника."
+        return text
