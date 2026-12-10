@@ -16,9 +16,10 @@ class GameStorage:
             file.write(text)
 
     def load(self, path):
+        # Помилки: OSError (файл), ValueError/MappingError (зміст файлу).
         with open(path, "r", encoding="utf-8") as file:
             text = file.read()
         saved_game = self._mapper.from_json(SavedGame, text)
-        if saved_game.version != SavedGame.FORMAT_VERSION:
+        if saved_game.version != 1 and saved_game.version != SavedGame.FORMAT_VERSION:
             raise ValueError("Unsupported save format version: " + str(saved_game.version))
         return saved_game

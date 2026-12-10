@@ -41,7 +41,7 @@ def test_file_is_readable_json(tmp_path):
     path = tmp_path / "game.json"
     GameStorage().save(str(path), make_saved_game())
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 1
+    assert data["version"] == SavedGame.FORMAT_VERSION
     assert data["size"] == 7
     assert data["moves"][1] == {"kind": "swap", "row": None, "col": None}
 
@@ -72,3 +72,33 @@ def test_unsupported_version(tmp_path):
     with pytest.raises(ValueError) as error:
         GameStorage().load(str(path))
     assert "version" in str(error.value)
+
+
+def test_clock_fields_round_trip(tmp_path):
+    path = str(tmp_path / "game.json")
+    saved = SavedGame(7, "hvh", "easy", [MoveRecord("place", 1, 1)], 300, 250.5, 280)
+    GameStorage().save(path, saved)
+    loaded = GameStorage().load(path)
+    assert loaded.time_limit == 300
+    assert loaded.red_left == 250.5
+    assert loaded.blue_left == 280
+
+
+def test_game_without_clock_has_empty_clock_fields(tmp_path):
+    path = str(tmp_path / "game.json")
+    GameStorage().save(path, make_saved_game())
+    loaded = GameStorage().load(path)
+    assert loaded.time_limit is None
+    assert loaded.red_left is None
+    assert loaded.blue_left is None
+
+
+def test_version_1_file_still_loads(tmp_path):
+    path = tmp_path / "old.json"
+    data = {"version": 1, "size": 7, "mode": "hvh", "level": "easy",
+            "moves": [{"kind": "place", "row": 0, "col": 0}]}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = GameStorage().load(str(path))
+    assert loaded.version == 1
+    assert loaded.time_limit is None
+    assert len(loaded.moves) == 1

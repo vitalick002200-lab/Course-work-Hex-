@@ -28,6 +28,7 @@ class Lobby:
         self._mapper = mapper
         self._connection = None
         self._size = None
+        self._seconds = 0
         self._error = None
         self._cancelled = False
         self._thread = None
@@ -47,8 +48,10 @@ class Lobby:
     def size(self):
         return self._size
 
+    def seconds(self):
+        return self._seconds
+
     def cancel(self):
-        # скасовує очікування
         self._cancelled = True
         if self._connection is not None:
             self._connection.close()
@@ -62,14 +65,12 @@ class Lobby:
 
 
 class HostLobby(Lobby):
-    # хост слухає порт і чекає на суперника а після підключення надсилає розмір дошки
-    # порт відкривається в конструкторі тому помилка (те що порт зайнятий) кидається одразу
-
-    def __init__(self, port, size, mapper=None):
+    def __init__(self, port, size, seconds=0, mapper=None):
         if mapper is None:
             mapper = ObjectMapper()
         Lobby.__init__(self, mapper)
         self._board_size = size
+        self._board_seconds = seconds
         self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             if os.name != "nt":
@@ -110,14 +111,13 @@ class HostLobby(Lobby):
             return
         client.settimeout(None)
         connection = Connection(client, self._mapper)
-        connection.send(NetMessage(START, size=self._board_size))
+        connection.send(NetMessage(START, size=self._board_size, seconds=self._board_seconds))
         self._size = self._board_size
+        self._seconds = self._board_seconds
         self._connection = connection
 
 
 class JoinLobby(Lobby):
-    #  гість підєднюється до хоста і чекає від нього розмір дошки
-
     def __init__(self, host, port, mapper=None):
         if mapper is None:
             mapper = ObjectMapper()
@@ -138,6 +138,8 @@ class JoinLobby(Lobby):
         if message is not None:
             if message.kind == START and message.size is not None:
                 self._size = message.size
+                if message.seconds is not None:
+                    self._seconds = message.seconds
                 return True
             self._error = "Unexpected first message from host"
             self._connection.close()

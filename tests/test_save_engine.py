@@ -49,3 +49,37 @@ def test_save_and_load_game_against_computer(tmp_path):
     assert other.is_thinking() is False
     assert other.cell_clicked(0, 6) is True
     other.wait_for_ai()
+
+
+def test_save_and_resume_timed_game_with_real_engine(tmp_path):
+    class Time:
+        value = 0.0
+
+        def __call__(self):
+            return Time.value
+
+    now = Time()
+    path = str(tmp_path / "timed.json")
+    engine = PybindEngine(think_ms=50)
+    controller = GameController(engine, now=now)
+    controller.start_game(7, "hvh", "easy", 120)
+    controller.cell_clicked(2, 3)
+    Time.value = 25.0
+    controller.cell_clicked(4, 4)
+    Time.value = 35.0
+    GameStorage().save(path, controller.export_game())
+
+    other_engine = PybindEngine(think_ms=50)
+    other = GameController(other_engine, now=now)
+    other.load_game(GameStorage().load(path))
+    assert other.is_paused() is True
+    assert board_of(other_engine) == board_of(engine)
+    assert other.cell_clicked(0, 0) is False
+
+    other.resume_clock()
+    Time.value = 45.0
+    assert other.cell_clicked(0, 0) is True
+    saved = other.export_game()
+    assert saved.time_limit == 120
+    assert saved.red_left == 100
+    assert saved.blue_left == 95

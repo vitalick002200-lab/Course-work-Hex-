@@ -1,33 +1,27 @@
+import math
+
 from ai.player_factory import PlayerFactory
 from commands.command_history import CommandHistory
 from commands.place_stone_command import PlaceStoneCommand
 from commands.swap_command import SwapCommand
+from core.chess_clock import ChessClock
 from core.game_event import GameEvent
-from net.net_message import ANSWER, MOVE, REQUEST, SWAP, NetMessage
+from net.net_message import ANSWER, MOVE, REQUEST, SWAP, TIMEOUT, NetMessage
 from persistence.saved_game import MoveRecord, SavedGame
 
-#  хто грає червоними (ходять першими) і хто синіми
 MODES = {
     "hvh": ("human", "human"),
     "hvc": ("human", "ai"),
     "chv": ("ai", "human"),
-    # хост грає червоними гість синіми, суперник це "remote".
     "host": ("human", "remote"),
     "join": ("remote", "human"),
 }
 NET_MODES = ["host", "join"]
+CLOCK_MODES = ["hvh", "host", "join"]
 
 
 class GameController:
-    # приймає дії від інтерфейсу виконує їх через історію команд
-    # запускає ші і розсилає спостерігачам GameEvent
-    # все працює в потоці інтерфейсу єдиний інший потік це AIWorker а його результат
-    # забирає метод poll який інтерфейс має викликати по таймеру (кожні 50 мс)
-    # Поки ШІ думає, кліки, обмін, скасування, повтор і нова партія відхиляються
-    # ходи суперника приходять з Connection, їх теж забирає poll
-    # cкасування і повтор у мережі потребують згоди суперника (запит і відповідь)
-
-    def __init__(self, engine, factory=None):
+    def __init__(self, engine, factory=None, now=None):
         self._engine = engine
         if factory is None:
             factory = PlayerFactory()
@@ -40,8 +34,13 @@ class GameController:
         self._mode = "hvh"
         self._level = "easy"
         self._connection = None
-        self._pending = None   # запит який надіслали суперникові і чекаємо відповіді
-        self._incoming = None  # запит суперника на який ще немає відповіді
+        self._pending = None   # запит, який ми надіслали суперникові і чекаємо відповіді
+        self._incoming = None  # запит суперника, на який ще немає відповіді
+        self._now = now        # функція часу для годинника (None = справжній час)
+        self._clock = None
+        self._time_loser = None  # колір гравця, у якого вийшов час
+        self._paused = False     # завантажену партію ще не підтвердили, годинник стоїть
+        self._last_shown = None  # остання показана секунда (щоб не розсилати зайві tick)
 
     def engine(self):
         return self._engine
@@ -56,26 +55,39 @@ class GameController:
     def subscribe(self, observer):
         self._observers.append(observer)
 
-    def start_game(self, size, mode, level="easy"):
+    def start_game(self, size, mode, level="easy", time_limit=0):
         if mode in NET_MODES:
             raise ValueError("Use start_network_game for network modes")
-        self._begin(size, mode, level)
+        self._begin(size, mode, level, time_limit)
         self._close_connection()
+        self._sync_clock()
         self._notify(self._make_event("started"))
         self._next_turn()
 
-    def start_network_game(self, size, connection, is_host):
+    def start_network_game(self, size, connection, is_host, time_limit=0):
         mode = "join"
         if is_host:
             mode = "host"
         try:
-            self._begin(size, mode, "easy")
+            self._begin(size, mode, "easy", time_limit)
         except (ValueError, RuntimeError):
             connection.close()
             raise
         self._close_connection()
         self._connection = connection
+        self._sync_clock()
         self._notify(self._make_event("started"))
+
+    def is_paused(self):
+        return self._paused
+
+    def resume_clock(self):
+        if not self._paused:
+            return False
+        self._paused = False
+        self._sync_clock()
+        self._notify(self._make_event("changed"))
+        return True
 
     def incoming_request(self):
         return self._incoming
@@ -102,7 +114,12 @@ class GameController:
         for command in self._history.commands():
             kind, row, col = command.describe()
             moves.append(MoveRecord(kind, row, col))
-        return SavedGame(self._engine.size(), self._mode, self._level, moves)
+        saved_game = SavedGame(self._engine.size(), self._mode, self._level, moves)
+        if self._clock is not None:
+            saved_game.time_limit = self._clock.limit()
+            saved_game.red_left = self._clock.remaining("red")
+            saved_game.blue_left = self._clock.remaining("blue")
+        return saved_game
 
     def load_game(self, saved_game):
         if self.is_thinking():
@@ -117,6 +134,8 @@ class GameController:
         except (ValueError, RuntimeError):
             if old_game is not None:
                 self._replay(old_game)
+                self._paused = False
+                self._sync_clock()
             else:
                 self._started = False
             raise
@@ -134,6 +153,7 @@ class GameController:
             self._notify(self._make_event("error", str(error)))
             return False
         self._send(NetMessage(MOVE, row=row, col=col))
+        self._sync_clock()
         self._notify(self._make_event("changed"))
         self._next_turn()
         return True
@@ -148,6 +168,7 @@ class GameController:
             return False
         self._history.run(SwapCommand(self._engine))
         self._send(NetMessage(SWAP))
+        self._sync_clock()
         self._notify(self._make_event("changed"))
         self._next_turn()
         return True
@@ -155,13 +176,15 @@ class GameController:
     def undo(self):
         if self._is_network():
             return self._ask_opponent("undo")
-        if not self._started or self.is_thinking():
+        self._check_timeout()
+        if not self._started or self.is_thinking() or self._clock_blocks():
             return False
         if not self._history.can_undo():
             return False
         self._history.undo()
         while self._history.can_undo() and not self._human_to_move():
             self._history.undo()
+        self._sync_clock()
         self._notify(self._make_event("changed"))
         self._next_turn()
         return True
@@ -169,13 +192,15 @@ class GameController:
     def redo(self):
         if self._is_network():
             return self._ask_opponent("redo")
-        if not self._started or self.is_thinking():
+        self._check_timeout()
+        if not self._started or self.is_thinking() or self._clock_blocks():
             return False
         if not self._history.can_redo():
             return False
         self._history.redo()
         while self._history.can_redo() and not self._human_to_move():
             self._history.redo()
+        self._sync_clock()
         self._notify(self._make_event("changed"))
         self._next_turn()
         return True
@@ -183,6 +208,8 @@ class GameController:
     def poll(self):
         changed = self._poll_network()
         if self._poll_ai():
+            changed = True
+        if self._poll_clock():
             changed = True
         return changed
 
@@ -214,11 +241,15 @@ class GameController:
         self._worker.join()
         return self.poll()
 
-    def _begin(self, size, mode, level):
+    def _begin(self, size, mode, level, time_limit=0):
         if mode not in MODES:
             raise ValueError("Unknown mode: " + str(mode))
         if self.is_thinking():
             raise RuntimeError("AI is thinking")
+        if time_limit < 0:
+            raise ValueError("Time limit can't be negative")
+        if time_limit > 0 and mode not in CLOCK_MODES:
+            raise ValueError("The clock is available only in human vs human games")
 
         red_kind, blue_kind = MODES[mode]
         red = self._factory.create(red_kind, "red", level)
@@ -232,11 +263,22 @@ class GameController:
         self._level = level
         self._pending = None
         self._incoming = None
+        self._clock = None
+        if time_limit > 0:
+            self._clock = ChessClock(time_limit, self._now)
+        self._time_loser = None
+        self._paused = False
+        self._last_shown = None
 
     def _replay(self, saved_game):
         if saved_game.mode in NET_MODES:
             raise ValueError("A network game can't be loaded")
-        self._begin(saved_game.size, saved_game.mode, saved_game.level)
+        limit = saved_game.time_limit
+        if limit is None:
+            limit = 0
+        if limit > 0:
+            self._check_saved_clock(saved_game, limit)
+        self._begin(saved_game.size, saved_game.mode, saved_game.level, limit)
         for record in saved_game.moves:
             if record.kind == "place":
                 if record.row is None or record.col is None:
@@ -246,7 +288,87 @@ class GameController:
                 self._history.run(SwapCommand(self._engine))
             else:
                 raise ValueError("Unknown move kind: " + str(record.kind))
+        if limit > 0:
+            self._clock.set_remaining(saved_game.red_left, saved_game.blue_left)
+            if self._engine.winner() is None:
+                if saved_game.red_left <= 0:
+                    self._time_loser = "red"
+                elif saved_game.blue_left <= 0:
+                    self._time_loser = "blue"
+                else:
+                    self._paused = True
 
+    def _check_saved_clock(self, saved_game, limit):
+        if saved_game.mode not in CLOCK_MODES:
+            raise ValueError("The clock is available only in human vs human games")
+        for left in [saved_game.red_left, saved_game.blue_left]:
+            if left is None or left < 0 or left > limit:
+                raise ValueError("Bad remaining time in the saved game")
+
+
+    def _my_color(self):
+        if self._mode == "host":
+            return "red"
+        if self._mode == "join":
+            return "blue"
+        return None
+
+    def _winner(self):
+        if self._time_loser is not None:
+            if self._time_loser == "red":
+                return "blue"
+            return "red"
+        return self._engine.winner()
+
+    def _clock_blocks(self):
+        return self._time_loser is not None or self._paused
+
+    def _sync_clock(self):
+        if self._clock is None or self._paused:
+            return
+        if self._winner() is not None:
+            self._clock.stop()
+        else:
+            self._clock.start(self._engine.current_player())
+        self._last_shown = None
+
+    def _check_timeout(self):
+        if self._clock is None or self._paused or self._time_loser is not None:
+            return False
+        color = self._clock.expired()
+        if color is None:
+            return False
+        if self._is_network() and color != self._my_color():
+            return False
+        self._time_loser = color
+        self._clock.stop()
+        if self._is_network():
+            self._send(NetMessage(TIMEOUT))
+        self._notify(self._make_event("changed"))
+        return True
+
+    def _poll_clock(self):
+        if self._clock is None or self._clock.running() is None:
+            return False
+        if self._check_timeout():
+            return True
+        shown = math.ceil(self._clock.remaining(self._clock.running()))
+        if shown == self._last_shown:
+            return False
+        self._last_shown = shown
+        self._notify(self._make_event("tick"))
+        return True
+
+    def _remote_timeout(self):
+        if self._clock is None or self._time_loser is not None or self._my_color() is None:
+            self._connection_failed("Unexpected timeout message from the opponent")
+            return
+        if self._my_color() == "red":
+            self._time_loser = "blue"
+        else:
+            self._time_loser = "red"
+        self._clock.stop()
+        self._notify(self._make_event("changed"))
 
     def _is_network(self):
         return self._started and self._mode in NET_MODES
@@ -267,7 +389,10 @@ class GameController:
         self._notify(self._make_event("error", text))
 
     def _ask_opponent(self, action):
+        self._check_timeout()
         if self._connection is None or self._pending is not None or self._incoming is not None:
+            return False
+        if self._clock_blocks():
             return False
         if not self._can_apply(action):
             return False
@@ -291,6 +416,7 @@ class GameController:
             self._history.undo()
         else:
             self._history.redo()
+        self._sync_clock()
 
     def _poll_network(self):
         if self._connection is None:
@@ -310,7 +436,7 @@ class GameController:
         return changed
 
     def _remote_to_move(self):
-        if not self._started or self._engine.winner() is not None:
+        if not self._started or self._winner() is not None:
             return False
         return self._players[self._engine.current_player()].is_remote()
 
@@ -323,6 +449,8 @@ class GameController:
             self._remote_request(message)
         elif message.kind == ANSWER:
             self._remote_answer(message)
+        elif message.kind == TIMEOUT:
+            self._remote_timeout()
 
     def _remote_move(self, message):
         if not self._remote_to_move() or message.row is None or message.col is None:
@@ -333,6 +461,7 @@ class GameController:
         except (ValueError, RuntimeError) as error:
             self._connection_failed("Bad move from the opponent: " + str(error))
             return
+        self._sync_clock()
         self._notify(self._make_event("changed"))
 
     def _remote_swap(self):
@@ -340,6 +469,7 @@ class GameController:
             self._connection_failed("Unexpected swap from the opponent")
             return
         self._history.run(SwapCommand(self._engine))
+        self._sync_clock()
         self._notify(self._make_event("changed"))
 
     def _remote_request(self, message):
@@ -365,7 +495,7 @@ class GameController:
             self._notify(self._make_event("error", "The opponent declined the request"))
 
     def _blocked(self):
-        if self.is_thinking():
+        if self.is_thinking() or self._clock_blocks():
             return True
         if self._is_network():
             if self._connection is None or self._pending is not None or self._incoming is not None:
@@ -373,9 +503,10 @@ class GameController:
         return False
 
     def _can_act(self):
+        self._check_timeout()
         if not self._started or self._blocked():
             return False
-        if self._engine.winner() is not None:
+        if self._winner() is not None:
             return False
         return True
 
@@ -384,7 +515,7 @@ class GameController:
         return player.accepts_ui_input()
 
     def _next_turn(self):
-        if self._engine.winner() is not None:
+        if self._winner() is not None:
             return
         player = self._players[self._engine.current_player()]
         player.take_turn(self)
@@ -414,7 +545,7 @@ class GameController:
             "size": size,
             "cells": cells,
             "current": engine.current_player(),
-            "winner": engine.winner(),
+            "winner": self._winner(),
             "path": engine.winning_path(),
             "can_swap": engine.can_swap() and not blocked and self._human_to_move(),
             "can_undo": self._history.can_undo() and not blocked,
@@ -425,7 +556,19 @@ class GameController:
             "waiting": self._pending is not None,
             "request": self._incoming,
             "you": you,
+            "clock": self._clock_data(),
+            "paused": self._paused,
+            "reason": None,
         }
+        if self._time_loser is not None:
+            data["reason"] = "timeout"
         if message is not None:
             data["message"] = message
         return GameEvent(kind, data)
+
+    def _clock_data(self):
+        if self._clock is None:
+            return None
+        return {"red": self._clock.remaining("red"),
+                "blue": self._clock.remaining("blue"),
+                "running": self._clock.running()}

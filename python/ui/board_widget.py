@@ -23,6 +23,8 @@ class BoardWidget(QWidget, GameObserver):
         self.setMinimumSize(400, 300)
 
     def on_game_changed(self, event):
+        if event.kind() == "tick":
+            return
         data = event.data()
         if self._geometry is None or self._geometry.size() != data["size"]:
             self._geometry = HexGeometry(data["size"])
@@ -98,5 +100,5 @@ class BoardWidget(QWidget, GameObserver):
             else:
                 painter.setPen(QPen(COLOR_BLUE, 5))
             start = corners[i]
-            end = corners [(i + 1) % 6]
+            end = corners[(i + 1) % 6]
             painter.drawLine(QPointF(start[0], start[1]), QPointF(end[0], end[1]))
